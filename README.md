@@ -1,3 +1,5 @@
+<p align="center"><img src=".github/icon.png" alt="VoronoyDiagram icon" width="120"></p>
+
 # Moving Voronoi Diagram
 
 A C++/Qt desktop visualization of how a Voronoi diagram changes as its sites move. The Qt Widgets UI controls the animation and shows the computed geometry.
