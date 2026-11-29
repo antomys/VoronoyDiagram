@@ -10,8 +10,8 @@ qt_prefix="${MINGW_PREFIX:?run this script in an MSYS2 MinGW shell}/qt6-static"
 # VORONOY_PREFER_STATIC_LIBRARIES and pkg-config --static make CMake find the static archives of
 # Qt's dependencies (zlib, libpng, freetype, ...) with their own dependencies. harfbuzz's CMake
 # package names its DLL import library, so Qt is made to find harfbuzz with find_library instead. -static links
-# libgcc, libstdc++, winpthread and every other MinGW library statically; --gc-sections drops
-# unreferenced code and -s strips the symbols, which shrinks the executable considerably.
+# libgcc, libstdc++, winpthread and every other MinGW library statically; -s strips the symbols,
+# which shrinks the executable considerably.
 export PKG_CONFIG_ARGN=--static
 # Dependencies of the static archives that Qt's CMake files do not list: freetype and harfbuzz need
 # each other, brotli, bzip2, graphite2 and GLib; OpenSSL's libcrypto needs Winsock, CryptoAPI and
@@ -27,7 +27,7 @@ cmake -S . -B "$build_dir" -G Ninja \
     -DVORONOY_PREFER_STATIC_LIBRARIES=ON \
     -DCMAKE_DISABLE_FIND_PACKAGE_harfbuzz=ON \
     -DCMAKE_CXX_STANDARD_LIBRARIES="$extra_libraries" \
-    -DCMAKE_EXE_LINKER_FLAGS="-static -static-libgcc -static-libstdc++ -Wl,--gc-sections -s"
+    -DCMAKE_EXE_LINKER_FLAGS="-static -static-libgcc -static-libstdc++ -s"
 cmake --build "$build_dir" --parallel
 ctest --test-dir "$build_dir" --output-on-failure
 
