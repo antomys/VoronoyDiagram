@@ -12,7 +12,7 @@ jobs:
     name: Build and publish Windows release
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
@@ -20,11 +20,6 @@ jobs:
           version: '6.8.*'
           arch: win64_msvc2022_64
           cache: true
-
-      - name: Set up MSVC environment
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
 
       - name: Configure
         run: cmake -S . -B build -A x64
@@ -34,34 +29,10 @@ jobs:
 
       - name: Package
         shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $name = "VoronoyDiagram-${{ github.ref_name }}-win64"
-          $exe = 'build/Release/VoronoyDiagram.exe'
-
-          New-Item -ItemType Directory -Path $name | Out-Null
-          Copy-Item $exe $name/
-          Copy-Item LICENSE, README.md $name/
-
-          windeployqt --release --no-translations --no-compiler-runtime "$name/VoronoyDiagram.exe"
-          if ($LASTEXITCODE -ne 0) { throw "windeployqt failed with exit code $LASTEXITCODE" }
-
-          # Ship the MSVC runtime DLLs so the zip runs without the VC++ redistributable.
-          $crt = Get-ChildItem -Path (Join-Path $env:VCToolsRedistDir 'x64') -Directory -Filter 'Microsoft.VC*.CRT' |
-            Select-Object -First 1
-          if ($crt) {
-            Copy-Item (Join-Path $crt.FullName '*.dll') $name/
-          } else {
-            Write-Warning 'MSVC runtime DLLs not found; the zip will need the VC++ redistributable.'
-          }
-
-          Compress-Archive -Path $name -DestinationPath "$name.zip"
-          Copy-Item $exe "$name.exe"
-          Get-ChildItem "$name.zip", "$name.exe" | Format-Table Name, Length
-          "ASSET_NAME=$name" >> $env:GITHUB_ENV
+        run: ./.github/scripts/package-windows.ps1 -Version '${{ github.ref_name }}'
 
       - name: Publish GitHub release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
           files: |
