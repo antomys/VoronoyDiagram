@@ -2,87 +2,41 @@
 #define WINDOW_H
 
 #include <QMainWindow>
+#include <QTimer>
 
-#include <QLabel>
-#include <QComboBox>
-#include <QSpinBox>
-#include <QCheckBox>
+#include <memory>
+#include <vector>
 
-#include "renderarea.h"
+#include "delaunay_build.h"
 #include "point.h"
-#include "pointstate.h"
-
 
 namespace Ui {
 class Window;
 }
 
-
 class Window : public QMainWindow
 {
     Q_OBJECT
 
-    QList<QPointF> timePoints(qreal t);
-
 public:
-
-
-    Ui::Window *ui;
-    Window(QWidget *parent = 0);
-
-    ~Window();
-
-    QList<float> changeTime;
-    QList<QList<PointState> > region;
-
-    RenderArea *renderArea;
-
-    QList<Point> points;
-
-    void InitState(QList<Point>);
-
-    static QPointF inf;
-
-    bool updateState();
-
-private slots:
-    void on_update_clicked();
-
-    void on_update_2_clicked();
-
-    //void on_pushButton_clicked();
-
-    void on_show_clicked();
-
-    void updater(qreal t,qreal maxt);
-
-    void on_showtime_clicked();
-
-    void on_stop_clicked();
-
-    void on_info_clicked();
-
-    void on_showDelaunay_stateChanged(int arg1);
-
-    void on_showVoronoi_stateChanged(int arg1);
+    explicit Window(std::vector<Point> sites, QWidget *parent = nullptr);
+    ~Window() override;
 
 private:
+    void computeEvents();
+    void undoLastEvent();
+    void startAnimation();
+    void stopAnimation();
+    void animationStep();
+    void showInfo();
 
-    bool comp_by_angle(const int&,const int&);
-    QList<QLineF> VoronoiEdgesList(QList<PointState> list, qreal t);
-    QList<QLineF> DelaunayEdgesList(QList<PointState> list, qreal t);
-    QList<QLineF> border;
+    void display(double t);
+    void showState(int index, double t);
 
-    void checkState();
-
-    void generate();
-
-    void display(qreal t);
-
-    void buildVoronoi(QList<Point> p,qreal t=0);
-
-    void getInfo(qreal t);
+    std::unique_ptr<Ui::Window> ui;
+    KineticDelaunay m_kinetic;
+    QTimer m_animation;
+    double m_animationTime = 0.0;
 };
-
 
 #endif // WINDOW_H

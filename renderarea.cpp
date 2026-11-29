@@ -1,150 +1,105 @@
 #include "renderarea.h"
 
-#include<QPalette>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPalette>
+#include <QPen>
 
-#include <QDebug>
+#include <algorithm>
+#include <initializer_list>
+#include <utility>
 
-RenderArea::RenderArea(QWidget *parent)
-    : QWidget(parent)
+namespace {
+constexpr double kMargin = 50.0;
+}
+
+RenderArea::RenderArea(QWidget *parent) : QWidget(parent)
 {
     QPalette pal = palette();
-    pal.setColor(QPalette::Background, Qt::white);
-    setAutoFillBackground(true);
+    pal.setColor(QPalette::Window, Qt::white);
     setPalette(pal);
-
-    resize(QSize(900,600));
-
-    pointColor = Qt::black;
-    VoronoiColor = Qt::red;
-    DelaunayColor = Qt::blue;
-
+    setAutoFillBackground(true);
 }
 
-qreal xmin= 10 ,xmax = 10,ymin = 10, ymax= 10;
-
-qreal xmaxr = 600,
-      ymaxr = 600;
-
-qreal scalex ;
-qreal scaley ;
-qreal xshift ;
-qreal yshift ;
-
-QPointF transorm(QPointF p){
-   // return p;
-    /*
-    xshift = 400;
-    scalex = 2;
-    yshift = 400;
-    scaley = 2;*/
-
-    return QPointF( (p.x() + xshift)/scalex , (p.y() + yshift)/scaley);
-}
-
-#include <math.h>
-using std::min;
-using std::max;
-
-void RenderArea::paintEvent(QPaintEvent * /* event */)
+void RenderArea::setScene(QVector<QPointF> points, QVector<QLineF> voronoiEdges,
+                          QVector<QLineF> delaunayEdges)
 {
+    m_points = std::move(points);
+    m_voronoiEdges = std::move(voronoiEdges);
+    m_delaunayEdges = std::move(delaunayEdges);
+    update();
+}
 
-    xmin= 10 ,xmax = 10,ymin = 10, ymax= 10;
-    xmaxr = 900,
-    ymaxr = 600;
+void RenderArea::setVoronoiVisible(bool visible)
+{
+    if (m_showVoronoi == visible)
+        return;
+    m_showVoronoi = visible;
+    update();
+}
 
-    for(int i=0;i<points.size()-1;++i){
-        auto x = points[i];
-        xmin = min(xmin,x.x());
-        xmax = max(xmax,x.x());
-        ymin = min(ymin,x.y());
-        ymax = max(ymax,x.y());
+void RenderArea::setDelaunayVisible(bool visible)
+{
+    if (m_showDelaunay == visible)
+        return;
+    m_showDelaunay = visible;
+    update();
+}
+
+void RenderArea::paintEvent(QPaintEvent * /*event*/)
+{
+    // Fit all sites (and the reference point (10, 10)) plus a margin into the widget, keeping the
+    // aspect ratio.
+    double xmin = 10, xmax = 10, ymin = 10, ymax = 10;
+    for (const QPointF &p : std::as_const(m_points)) {
+        xmin = std::min(xmin, p.x());
+        xmax = std::max(xmax, p.x());
+        ymin = std::min(ymin, p.y());
+        ymax = std::max(ymax, p.y());
     }
-
-    xmin-=50;ymin-=50;
-    xmax+=50;ymax+=50;
-
-    scalex = (xmax - xmin)/xmaxr;
-    scaley = (ymax - ymin)/ymaxr;
-
-    scalex = max(scalex,scaley);
-    scaley = max(scalex,scaley);
-
-    xshift = -xmin;
-    yshift = -ymin;
+    xmin -= kMargin;
+    ymin -= kMargin;
+    xmax += kMargin;
+    ymax += kMargin;
+    const double scale = std::max((xmax - xmin) / std::max(1, width()),
+                                  (ymax - ymin) / std::max(1, height()));
+    const auto toScreen = [&](QPointF p) {
+        return QPointF((p.x() - xmin) / scale, (p.y() - ymin) / scale);
+    };
 
     QPainter painter(this);
-    QPen pen = QPen();
-    pen.setColor(VoronoiColor);
-    QBrush br = QBrush();
-    br.setColor(pointColor);
+    painter.setBrush(Qt::NoBrush);
 
-    QPainterPath path;
+    const auto drawEdges = [&](const QVector<QLineF> &edges, const QColor &color) {
+        QPainterPath path;
+        for (const QLineF &edge : edges) {
+            path.moveTo(toScreen(edge.p1()));
+            path.lineTo(toScreen(edge.p2()));
+        }
+        painter.setPen(QPen(color));
+        painter.drawPath(path);
+    };
+    if (m_showVoronoi)
+        drawEdges(m_voronoiEdges, Qt::red);
+    if (m_showDelaunay)
+        drawEdges(m_delaunayEdges, Qt::blue);
 
-    for(auto x:VoronoiEdges){
-        path.moveTo(transorm(x.p1()));
-        path.lineTo(transorm(x.p2()));
-    }
-    painter.setPen(pen);
-    painter.setBrush(br);
-    painter.drawPath(path);
-
-
-
-    QPen pen1 = QPen();
-    pen1.setColor(DelaunayColor);
-    QBrush br1 = QBrush();
-    br1.setColor(pointColor);
-
-    QPainterPath path1;
-
-    for(auto x:DelaunayEdges){
-        path1.moveTo(transorm(x.p1()));
-        path1.lineTo(transorm(x.p2()));
-    }
-    painter.setPen(pen1);
-    painter.setBrush(br1);
-    painter.drawPath(path1);
-
-
-    QPen linepen(Qt::black);
-    linepen.setCapStyle(Qt::RoundCap);
-    linepen.setWidth(4);
-    painter.setRenderHint(QPainter::Antialiasing,true);
-    painter.setPen(linepen);
-
-
-    int c = 0;
-    for(auto x:points){
-        painter.drawPoint(transorm(x));
-        painter.drawText(transorm(x) + QPointF(5,5),QString::number(c++));
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    QPen pointPen(Qt::black, 4, Qt::SolidLine, Qt::RoundCap);
+    painter.setPen(pointPen);
+    for (int i = 0; i < m_points.size(); ++i) {
+        const QPointF p = toScreen(m_points[i]);
+        painter.drawPoint(p);
+        painter.drawText(p + QPointF(5, 5), QString::number(i));
     }
 
-
-    linepen = QPen(Qt::blue);
-    linepen.setCapStyle(Qt::RoundCap);
-    linepen.setWidth(4);
-    painter.setRenderHint(QPainter::Antialiasing,true);
-    painter.setPen(linepen);
-
-    painter.drawPoint(transorm(QPointF(0,0)));
-    painter.drawText(transorm(QPointF(0,0)) + QPointF(5,5),"(0,0)");
-
-    painter.drawPoint(transorm(QPointF(50,0)));
-    painter.drawText(transorm(QPointF(50,0)) + QPointF(5,5),"(50,0)");
-
-    painter.drawPoint(transorm(QPointF(0,50)));
-    painter.drawText(transorm(QPointF(0,50)) + QPointF(5,5),"(0,50)");
+    // Reference marks for the coordinate system.
+    pointPen.setColor(Qt::blue);
+    painter.setPen(pointPen);
+    for (const QPointF &mark : {QPointF(0, 0), QPointF(50, 0), QPointF(0, 50)}) {
+        const QPointF p = toScreen(mark);
+        painter.drawPoint(p);
+        painter.drawText(p + QPointF(5, 5),
+                         QStringLiteral("(%1,%2)").arg(mark.x()).arg(mark.y()));
+    }
 }
-
-void RenderArea::setPoints(QList<QPointF> new_list){
-    points = new_list;
-}
-
-void RenderArea::setVoronoiEdges(QList<QLineF> new_list){
-    VoronoiEdges = new_list;
-}
-
-void RenderArea::setDelaunayEdges(QList<QLineF> new_list){
-    DelaunayEdges = new_list;
-}
-

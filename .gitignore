@@ -1,0 +1,22 @@
+# Build trees
+/build*/
+/out/
+cmake-build-*/
+CMakeUserPresets.json
+
+# IDE and editor files
+*.pro.user*
+CMakeLists.txt.user*
+*.autosave
+.qtc_clangd/
+.vs/
+.vscode/
+.idea/
+
+# Build artefacts
+*.o
+*.obj
+*.exe
+*.zip
+moc_*.cpp
+ui_*.h
