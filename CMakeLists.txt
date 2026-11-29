@@ -15,6 +15,12 @@ set(CMAKE_AUTOUIC ON)
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
 option(VORONOY_BUILD_TESTS "Build the headless algorithm tests" ON)
+# For a fully static executable with a static Qt (MSYS2 qt6-static): make find_library pick static
+# archives instead of DLL import libraries for the libraries Qt depends on.
+option(VORONOY_PREFER_STATIC_LIBRARIES "Link static archives instead of DLL import libraries" OFF)
+if(VORONOY_PREFER_STATIC_LIBRARIES)
+    set(CMAKE_FIND_LIBRARY_SUFFIXES ".a" ".lib")
+endif()
 
 # Prefer Qt 6, fall back to Qt 5 (5.15 recommended).
 find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Core Widgets)

@@ -14,13 +14,13 @@ New-Item -ItemType Directory -Path $name | Out-Null
 Copy-Item $Executable $name/
 Copy-Item LICENSE, README.md $name/
 
-# The app only draws with QPainter: it needs no software OpenGL, no Direct3D shader compiler, no
-# network (TLS, network information) and no image format or SVG icon plugins, which would also
-# pull in Qt6Network.dll and Qt6Svg.dll.
+# The app only draws with QPainter and uses the mouse: it needs no software OpenGL, no Direct3D
+# shader compiler, no network (TLS, network information), no image format or SVG icon plugins and
+# no touch input (generic) plugin. Those plugins would also pull in Qt6Network.dll and Qt6Svg.dll.
 $deployArgs = @(
     '--release', '--no-translations', '--no-compiler-runtime',
     '--no-opengl-sw', '--no-system-d3d-compiler',
-    '--skip-plugin-types', 'tls,networkinformation,imageformats,iconengines'
+    '--skip-plugin-types', 'tls,networkinformation,imageformats,iconengines,generic'
 )
 windeployqt @deployArgs (Join-Path $name 'VoronoyDiagram.exe')
 if ($LASTEXITCODE -ne 0) { throw "windeployqt failed with exit code $LASTEXITCODE" }
