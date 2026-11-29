@@ -69,6 +69,11 @@ else()
     add_executable(VoronoyDiagram WIN32 MACOSX_BUNDLE ${app_sources})
 endif()
 target_link_libraries(VoronoyDiagram PRIVATE voronoy_core Qt${QT_VERSION_MAJOR}::Widgets)
+get_target_property(qt_core_type Qt${QT_VERSION_MAJOR}::Core TYPE)
+if(qt_core_type STREQUAL "STATIC_LIBRARY" AND QT_VERSION_MAJOR GREATER_EQUAL 6)
+    # The app loads no images or SVG icons; keep those plugins out of the static executable.
+    qt_import_plugins(VoronoyDiagram EXCLUDE_BY_TYPE imageformats iconengines)
+endif()
 target_compile_definitions(VoronoyDiagram PRIVATE VORONOY_VERSION="${PROJECT_VERSION}")
 voronoy_set_warnings(VoronoyDiagram)
 

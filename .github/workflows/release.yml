@@ -35,11 +35,30 @@ jobs:
         with:
           msystem: UCRT64
           update: true
+          # qt6-static links these libraries from the system but does not depend on them.
           pacboy: >-
             cmake:p
             gcc:p
             ninja:p
+            pkgconf:p
             qt6-static:p
+            brotli:p
+            bzip2:p
+            dbus:p
+            freetype:p
+            glib2:p
+            graphite2:p
+            harfbuzz:p
+            libb2:p
+            libjpeg-turbo:p
+            libpng:p
+            libtiff:p
+            libwebp:p
+            openssl:p
+            pcre2:p
+            vulkan-headers:p
+            zlib:p
+            zstd:p
 
       - name: Check that the tag matches the project version
         run: bash .github/scripts/check-version.sh "$TAG"
