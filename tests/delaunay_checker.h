@@ -74,7 +74,12 @@ public:
 
     // Checks the given state at time t. Neighbours of a site are stored clockwise (y axis up), so
     // site a, neighbour b and the following neighbour c form the clockwise triangle (a, b, c).
-    void check(const KineticDelaunay &kinetic, int index, double t)
+    //
+    // With allowFlat, triangles of zero area are accepted (but inverted ones are not). That is
+    // needed exactly at a moment of degeneracy such as t = 0: three collinear start positions form
+    // a flat triangle when the middle site moves into the hull, and sites that start at the same
+    // position form flat triangles until they separate.
+    void check(const KineticDelaunay &kinetic, int index, double t, bool allowFlat = false)
     {
         const Triangulation &tri = kinetic.state(index);
         const int infinity = static_cast<int>(m_sites.size());
@@ -146,6 +151,8 @@ public:
                 Real magnitude = 0;
                 const Real area = orientation(at[a], at[b], at[c], magnitude);
                 if (!(area < -kRelativeTolerance * magnitude)) {
+                    if (allowFlat && !(area > kRelativeTolerance * magnitude))
+                        continue; // flat: its circumcircle is a line, nothing to check
                     fail("triangle " + triangle(a, b, c) + " is inverted or degenerate");
                     continue;
                 }
@@ -198,8 +205,8 @@ private:
 };
 
 // Computes every event up to endTime and checks each state at the middle of the time interval in
-// which it is shown. With checkStart, the initial state is also checked at exactly t = 0, which
-// requires that no two sites start at the same position.
+// which it is shown. With checkStart, the initial state is also checked at exactly t = 0, where
+// flat triangles are allowed.
 inline bool runKinetic(const std::string &name, const std::vector<Point> &sites, double endTime,
                        bool checkStart, bool verbose = true)
 {
@@ -208,7 +215,7 @@ inline bool runKinetic(const std::string &name, const std::vector<Point> &sites,
     Checker checker(name, sites);
 
     if (checkStart)
-        checker.check(kinetic, 0, 0.0);
+        checker.check(kinetic, 0, 0.0, true);
 
     int index = 0;
     for (;;) {

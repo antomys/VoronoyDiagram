@@ -137,8 +137,7 @@ void degenerateConfigurations()
 }
 
 // Sites that start at the same position but move apart are separated by their motion: the initial
-// triangulation is the one just after t = 0. (At t = 0 itself their triangles are degenerate, so
-// the start is not checked.)
+// triangulation is the one just after t = 0.
 void duplicateStarts()
 {
     Positions positions = grid(4, 4, 60);
@@ -148,7 +147,7 @@ void duplicateStarts()
     positions.push_back(positions[5]);  // a third site at the same position
     for (int salt = 0; salt < 3; ++salt)
         run("duplicate starts (moving " + std::to_string(salt) + ")", moving(positions, salt),
-            200.0, false);
+            200.0, true);
 
     // Two sites that move together are at the same position at every moment: no triangulation
     // exists, and reset() must refuse them instead of building an inconsistent one.

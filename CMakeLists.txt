@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 
 # The release workflow requires the pushed tag to be v<VERSION>.
 project(VoronoyDiagram
-    VERSION 1.0.1
+    VERSION 1.0.2
     DESCRIPTION "Moving Voronoi diagram and Delaunay triangulation"
     LANGUAGES CXX)
 
@@ -41,10 +41,14 @@ add_library(voronoy_core STATIC
     delaunay_build.h
     geometry.cpp
     geometry.h
+    initial_triangulation.cpp
+    initial_triangulation.h
     neighbourlist.h
     point.h
     polynomial.cpp
     polynomial.h
+    predicates.cpp
+    predicates.h
     scene.cpp
     scene.h
 )

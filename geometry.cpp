@@ -1,8 +1,12 @@
 #include "geometry.h"
 
 #include "polynomial.h"
+#include "predicates.h"
 
+#include <array>
 #include <cmath>
+#include <cstddef>
+#include <utility>
 
 namespace geometry {
 
@@ -20,31 +24,53 @@ Polynomial relative(double pStart, double pSpeed, double qStart, double qSpeed)
     return {(qStart - pStart) / kScale, qSpeed - pSpeed};
 }
 
-std::vector<double> unscaledRoots(const Polynomial &p)
+// Roots in (0, kMaxScaledTime * kScale]. When the predicate is exactly zero at t = 0, the constant
+// coefficient (which the scaling leaves as rounding noise) is set to exactly zero, so the root at
+// t = 0 is not mistaken for a root just after it.
+std::vector<double> unscaledRoots(const Polynomial &p, bool zeroAtStart)
 {
-    std::vector<double> roots = p.roots(0.0, kMaxScaledTime);
+    // Divide out the factors t of an exact root at t = 0 (sites that start at the same position
+    // give a multiple one). It does not change the roots with t > 0, and the Sturm count of the
+    // root finder is unreliable when a multiple root lies at the end of the search interval.
+    std::vector<double> coefficients;
+    for (int i = 0; i <= p.degree(); ++i)
+        coefficients.push_back(i == 0 && zeroAtStart ? 0.0 : p.coefficient(i));
+    std::size_t lowest = 0;
+    while (lowest + 1 < coefficients.size() && coefficients[lowest] == 0.0)
+        ++lowest;
+    coefficients.erase(coefficients.begin(),
+                       coefficients.begin() + static_cast<std::ptrdiff_t>(lowest));
+    const Polynomial polynomial(std::move(coefficients));
+    std::vector<double> roots = polynomial.roots(0.0, kMaxScaledTime);
     for (double &root : roots)
         root *= kScale;
     return roots;
 }
 
+// Index of a point that starts at the same position as the largest number of the others, or 0 when
+// all start positions differ. Using it as the origin makes the low-order coefficients that vanish
+// because of sites starting together come out as exact zeros instead of rounding noise.
+template <std::size_t N>
+std::size_t coincidentOrigin(const std::array<const Point *, N> &points)
+{
+    std::size_t best = 0;
+    int bestCount = 0;
+    for (std::size_t i = 0; i < N; ++i) {
+        int count = 0;
+        for (std::size_t j = 0; j < N; ++j)
+            count += j != i && points[i]->start.x() == points[j]->start.x()
+                             && points[i]->start.y() == points[j]->start.y()
+                         ? 1
+                         : 0;
+        if (count > bestCount) {
+            best = i;
+            bestCount = count;
+        }
+    }
+    return best;
+}
+
 } // namespace
-
-QLineF perpendicularBisector(QPointF a, QPointF b)
-{
-    const QPointF middle = (a + b) / 2.0;
-    const QPointF v = a - b;
-    return QLineF(middle, middle + QPointF(v.y(), -v.x()));
-}
-
-bool isSameSide(QPointF a, QPointF b, const QLineF &line)
-{
-    const double nx = line.y1() - line.y2();
-    const double ny = line.x2() - line.x1();
-    const double sideA = nx * (a.x() - line.x1()) + ny * (a.y() - line.y1());
-    const double sideB = nx * (b.x() - line.x1()) + ny * (b.y() - line.y1());
-    return sideA * sideB >= -1e-4;
-}
 
 std::optional<QPointF> circumcenter(QPointF a, QPointF b, QPointF c)
 {
@@ -60,6 +86,17 @@ std::optional<QPointF> circumcenter(QPointF a, QPointF b, QPointF c)
 
 std::vector<double> cocircularTimes(const Point &a, const Point &b, const Point &c, const Point &d)
 {
+    // The roots do not depend on the order of the points; only the origin matters numerically.
+    const std::array<const Point *, 4> points{&a, &b, &c, &d};
+    if (const std::size_t origin = coincidentOrigin(points)) {
+        std::array<const Point *, 4> others{};
+        for (std::size_t i = 0, k = 1; i < 4; ++i) {
+            if (i != origin)
+                others[k++] = points[i];
+        }
+        return cocircularTimes(*points[origin], *others[1], *others[2], *others[3]);
+    }
+
     // Coordinates relative to a: the in-circle polynomial is then built from differences of
     // nearby values instead of large terms that cancel, which used to leave rounding noise in
     // the leading coefficient and produce false roots.
@@ -81,16 +118,23 @@ std::vector<double> cocircularTimes(const Point &a, const Point &b, const Point 
     // It vanishes exactly when a, b, c and d are cocircular (or collinear).
     const Polynomial det = bl * (cx * dy - cy * dx) - cl * (bx * dy - by * dx)
                            + dl * (bx * cy - by * cx);
-    return unscaledRoots(det);
+    return unscaledRoots(det, predicates::inCircleAtStart(a, b, c, d) == 0);
 }
 
 std::vector<double> collinearTimes(const Point &a, const Point &b, const Point &c)
 {
+    const std::array<const Point *, 3> points{&a, &b, &c};
+    if (const std::size_t origin = coincidentOrigin(points)) {
+        if (origin == 1)
+            return collinearTimes(b, a, c);
+        return collinearTimes(c, a, b);
+    }
+
     const Polynomial abx = relative(a.start.x(), a.speed.x(), b.start.x(), b.speed.x());
     const Polynomial aby = relative(a.start.y(), a.speed.y(), b.start.y(), b.speed.y());
     const Polynomial acx = relative(a.start.x(), a.speed.x(), c.start.x(), c.speed.x());
     const Polynomial acy = relative(a.start.y(), a.speed.y(), c.start.y(), c.speed.y());
-    return unscaledRoots(abx * acy - aby * acx);
+    return unscaledRoots(abx * acy - aby * acx, predicates::orientationAtStart(a, b, c) == 0);
 }
 
 std::vector<double> certificateFailureTimes(const Point &a, const Point &b, const Point &c,
