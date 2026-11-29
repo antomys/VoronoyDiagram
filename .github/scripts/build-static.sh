@@ -13,8 +13,10 @@ qt_prefix="${MINGW_PREFIX:?run this script in an MSYS2 MinGW shell}/qt6-static"
 # which shrinks the executable considerably.
 export PKG_CONFIG_ARGN=--static
 # Dependencies of the static archives that Qt's CMake files do not list: OpenSSL's libcrypto needs
-# Winsock, CryptoAPI and BCrypt; freetype needs brotli and bzip2. They go at the end of the link line.
+# Winsock, CryptoAPI and BCrypt; freetype needs brotli and bzip2. They go at the end of the link line,
+# followed by CMake's default Windows libraries, which this variable replaces.
 extra_libraries="-lbrotlidec -lbrotlicommon -lbz2 -lws2_32 -lcrypt32 -lbcrypt"
+extra_libraries+=" -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32"
 cmake -S . -B "$build_dir" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_PREFIX_PATH="$qt_prefix" \
