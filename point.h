@@ -1,30 +1,17 @@
 #ifndef POINT_H
 #define POINT_H
 
-#include<iostream>
+#include <QPointF>
 
-#include<QPoint>
-
-
-
-class Point
+// A site moving with constant velocity: position(t) = start + speed * t.
+// The triangulation also uses one symbolic "point at infinity" that closes the convex hull.
+struct Point
 {
-
-
-public:
-
-    int nom;
+    QPointF start;
     QPointF speed;
-    QPointF start_position;
-    Point(QPointF _stpos = QPointF(0,0),QPointF speed_ = QPointF(0,0));
+    bool atInfinity = false;
 
-    QPointF toQPoint(qreal t);
-
-    void display();
-    qreal norm(qreal t);
-
+    QPointF at(double t) const { return start + speed * t; }
 };
-
-
 
 #endif // POINT_H
