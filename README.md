@@ -14,9 +14,13 @@ finds every moment when an edge stops being Delaunay, flips that edge, and draws
 Prebuilt Windows binaries are attached to every
 [GitHub release](https://github.com/antomys/VoronoyDiagram/releases/latest):
 
-- `VoronoyDiagram-<version>-win64.zip` is self-contained: unzip it and run `VoronoyDiagram.exe`.
-- `VoronoyDiagram-<version>-win64.exe` is the bare executable. It needs the Qt 6 and MSVC runtime
-  DLLs next to it or on `PATH`, so most users should download the zip.
+- `VoronoyDiagram-<version>-win64.exe` is a standalone executable: download it and run it. Qt and
+  the C++ runtime are linked in statically, so it needs no DLLs besides those that ship with
+  Windows 10 and later.
+- `VoronoyDiagram-<version>-win64.zip` contains an MSVC build with the Qt and MSVC runtime DLLs next
+  to it. Unzip it and run `VoronoyDiagram.exe`.
+
+The window title shows the version.
 
 ## Using the app
 
@@ -50,24 +54,53 @@ The executable is `build/VoronoyDiagram` on Linux and `build/Release/VoronoyDiag
 Studio generators. To run a Windows build outside Qt Creator, run `windeployqt` on the executable
 first, or add Qt's `bin` directory to `PATH`.
 
+### Tests
+
+The tests need only Qt Core and run without a display:
+
+```sh
+ctest --test-dir build --output-on-failure        # add -C Release with Visual Studio generators
+```
+
+`kinetic_delaunay_test` computes every event up to t = 2500 for seeds 0 to 5 and checks after each
+event that every triangle satisfies the empty-circle property. Pass other seeds or an end time to
+run it by hand, for example `kinetic_delaunay_test --end-time 10000 0 1 2 3`.
+`numeric_test` covers the polynomial root finder. Configure with `-DVORONOY_BUILD_TESTS=OFF` to skip
+both.
+
+### Standalone Windows executable
+
+In an MSYS2 UCRT64 shell, install the static Qt build and the toolchain, then run the script the
+release workflow uses:
+
+```sh
+pacman -S --needed mingw-w64-ucrt-x86_64-{qt6-static,cmake,ninja,gcc}
+bash .github/scripts/build-static.sh build-static
+bash .github/scripts/check-imports.sh build-static/VoronoyDiagram.exe
+```
+
 You can also open `CMakeLists.txt` directly in Qt Creator, Visual Studio, or CLion.
 
 ## Source layout
 
 | File | Contents |
 | --- | --- |
-| `main.cpp` | Generates the moving sites and starts the application. |
+| `main.cpp` | Starts the application with the default scene. |
+| `scene.cpp` | Generates the moving sites of a scene from a seed. |
 | `window.cpp`, `window.ui` | Main window, controls, and animation. |
 | `renderarea.cpp` | Draws the sites, the Voronoi diagram, and the triangulation. |
 | `delaunay_build.cpp` | Initial Delaunay triangulation, event processing, and edge extraction. |
 | `geometry.cpp` | Geometric predicates and the times at which they change sign. |
 | `polynomial.cpp` | Polynomial arithmetic and Sturm-sequence root finding. |
 | `neighbourlist.h` | Cyclic list of a site's Delaunay neighbours. |
+| `tests/` | Headless tests of the algorithm. |
 
 ## Releases
 
-Pushing a tag such as `v1.0.0` runs the release workflow. It builds the app with MSVC, bundles the
-Qt runtime with `windeployqt`, and publishes the zip and the executable to a GitHub release.
+Bump `VERSION` in `CMakeLists.txt`, then push the matching tag, such as `v1.0.1`. The release
+workflow checks that the tag matches the version, builds the standalone executable with MSYS2's
+static Qt, verifies that it imports only Windows system DLLs, builds the MSVC zip with
+`windeployqt`, and publishes both to a GitHub release.
 
 ## License
 

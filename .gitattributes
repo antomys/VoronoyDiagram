@@ -1,0 +1,2 @@
+# Shell scripts run in MSYS2 bash on Windows runners, where checkouts convert line endings.
+*.sh text eol=lf

@@ -1,8 +1,10 @@
 name: CI
 
+# Pull requests are built through the pull_request event; pushes only build master, so every pull
+# request commit is built once.
 on:
   push:
-    branches: ['**']
+    branches: [master]
   pull_request:
   workflow_dispatch:
 
@@ -14,14 +16,16 @@ permissions:
   contents: read
 
 jobs:
-  windows:
-    name: Windows (MSVC, Qt 6)
+  windows-msvc:
+    name: Windows (MSVC, Qt 6, deployed zip)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Qt
-        uses: jurplel/install-qt-action@v4
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: '6.8.*'
           arch: win64_msvc2022_64
@@ -40,11 +44,55 @@ jobs:
         shell: pwsh
         run: ./.github/scripts/package-windows.ps1 -Version ci
 
+      - name: Run the deployed app without Qt on PATH
+        shell: pwsh
+        run: ./.github/scripts/smoke-run.ps1 -Executable VoronoyDiagram-ci-win64/VoronoyDiagram.exe -WithDirectory
+
       - name: Upload package
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: VoronoyDiagram-ci-win64
           path: VoronoyDiagram-ci-win64/
+          retention-days: 7
+
+  windows-static:
+    name: Windows (MinGW, static Qt 6, single exe)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install MSYS2 with static Qt
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        with:
+          msystem: UCRT64
+          update: true
+          pacboy: >-
+            cmake:p
+            gcc:p
+            ninja:p
+            qt6-static:p
+
+      - name: Build and test
+        run: bash .github/scripts/build-static.sh build-static
+
+      - name: Check that only Windows system DLLs are imported
+        run: bash .github/scripts/check-imports.sh build-static/VoronoyDiagram.exe
+
+      - name: Run the exe alone, without any DLLs on PATH
+        shell: pwsh
+        run: ./.github/scripts/smoke-run.ps1 -Executable build-static/VoronoyDiagram.exe
+
+      - name: Upload executable
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: VoronoyDiagram-ci-win64-static
+          path: build-static/VoronoyDiagram.exe
+          if-no-files-found: error
           retention-days: 7
 
   linux:
@@ -59,12 +107,16 @@ jobs:
           - name: Qt 5
             packages: qtbase5-dev
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Qt and Ninja
+        env:
+          PACKAGES: ${{ matrix.packages }}
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build ${{ matrix.packages }}
+          sudo apt-get install -y --no-install-recommends ninja-build $PACKAGES
 
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
