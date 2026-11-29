@@ -2,6 +2,8 @@
 
 #include <cmath>
 #include <cstddef>
+#include <set>
+#include <utility>
 
 namespace scene {
 
@@ -31,9 +33,15 @@ std::vector<Point> randomSites(std::uint32_t seed, int count, int width, int hei
     LegacyRandom random(seed);
     std::vector<Point> sites;
     sites.reserve(static_cast<std::size_t>(count));
+    std::set<std::pair<int, int>> taken;
     for (int i = 0; i < count; ++i) {
-        const int x = random.next() % (width - 40) + 20;
-        const int y = random.next() % (height - 40) + 20;
+        int x = 0, y = 0;
+        // A position that is already taken is drawn again, so no two sites start at the same
+        // point. Scenes without such a collision, including seed 0, are unchanged.
+        do {
+            x = random.next() % (width - 40) + 20;
+            y = random.next() % (height - 40) + 20;
+        } while (!taken.emplace(x, y).second);
         // The direction is an integer taken as radians, exactly as in the original program.
         const double direction = random.next() % 360;
         sites.push_back(Point{QPointF(x, y), QPointF(std::sin(direction), std::cos(direction))});

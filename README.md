@@ -62,11 +62,15 @@ The tests need only Qt Core and run without a display:
 ctest --test-dir build --output-on-failure        # add -C Release with Visual Studio generators
 ```
 
-`kinetic_delaunay_test` computes every event up to t = 2500 for seeds 0 to 5 and checks after each
-event that every triangle satisfies the empty-circle property. Pass other seeds or an end time to
-run it by hand, for example `kinetic_delaunay_test --end-time 10000 0 1 2 3`.
-`numeric_test` covers the polynomial root finder. Configure with `-DVORONOY_BUILD_TESTS=OFF` to skip
-both.
+`kinetic_delaunay_test` checks the initial triangulation at t = 0, then computes every event up to
+t = 2500 for seeds 0 to 5 and checks after each event that the triangulation is consistent and that
+every triangle satisfies the empty-circle property. CTest also runs it on seeds 0 to 300 at t = 0
+and up to t = 100, and on the regression seeds 21, 101, 249 and 2074. Pass other seeds, ranges or
+an end time to run it by hand, for example `kinetic_delaunay_test --end-time 10000 0 1 2 3` or
+`kinetic_delaunay_test --quiet --end-time 0 0-1000`. `initial_triangulation_test` checks hand-made
+degenerate scenes: collinear rows, cocircular grids and rings, sites on hull edges and sites that
+start at the same position. `numeric_test` covers the polynomial root finder. Configure with
+`-DVORONOY_BUILD_TESTS=OFF` to skip the tests.
 
 ### Standalone Windows executable
 
@@ -89,15 +93,17 @@ You can also open `CMakeLists.txt` directly in Qt Creator, Visual Studio, or CLi
 | `scene.cpp` | Generates the moving sites of a scene from a seed. |
 | `window.cpp`, `window.ui` | Main window, controls, and animation. |
 | `renderarea.cpp` | Draws the sites, the Voronoi diagram, and the triangulation. |
-| `delaunay_build.cpp` | Initial Delaunay triangulation, event processing, and edge extraction. |
-| `geometry.cpp` | Geometric predicates and the times at which they change sign. |
+| `delaunay_build.cpp` | Kinetic triangulation: event processing and edge extraction. |
+| `initial_triangulation.cpp` | Delaunay triangulation at t = 0 (Bowyer-Watson insertion). |
+| `predicates.cpp` | Exact orientation and in-circle tests at and just after t = 0. |
+| `geometry.cpp` | Times at which the predicates change sign, and circumcentres. |
 | `polynomial.cpp` | Polynomial arithmetic and Sturm-sequence root finding. |
 | `neighbourlist.h` | Cyclic list of a site's Delaunay neighbours. |
 | `tests/` | Headless tests of the algorithm. |
 
 ## Releases
 
-Bump `VERSION` in `CMakeLists.txt`, then push the matching tag, such as `v1.0.1`. The release
+Bump `VERSION` in `CMakeLists.txt`, then push the matching tag, such as `v1.0.2`. The release
 workflow checks that the tag matches the version, builds the standalone executable with MSYS2's
 static Qt, verifies that it imports only Windows system DLLs, builds the MSVC zip with
 `windeployqt`, and publishes both to a GitHub release.

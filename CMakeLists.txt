@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 
 # The release workflow requires the pushed tag to be v<VERSION>.
 project(VoronoyDiagram
-    VERSION 1.0.1
+    VERSION 1.0.2
     DESCRIPTION "Moving Voronoi diagram and Delaunay triangulation"
     LANGUAGES CXX)
 
@@ -41,10 +41,14 @@ add_library(voronoy_core STATIC
     delaunay_build.h
     geometry.cpp
     geometry.h
+    initial_triangulation.cpp
+    initial_triangulation.h
     neighbourlist.h
     point.h
     polynomial.cpp
     polynomial.h
+    predicates.cpp
+    predicates.h
     scene.cpp
     scene.h
 )
@@ -85,13 +89,24 @@ voronoy_set_warnings(VoronoyDiagram)
 
 if(VORONOY_BUILD_TESTS)
     enable_testing()
-    foreach(test_name kinetic_delaunay_test numeric_test)
-        add_executable(${test_name} tests/${test_name}.cpp)
+    foreach(test_name kinetic_delaunay_test initial_triangulation_test numeric_test)
+        add_executable(${test_name} tests/${test_name}.cpp tests/delaunay_checker.h)
         target_link_libraries(${test_name} PRIVATE voronoy_core)
         voronoy_set_warnings(${test_name})
     endforeach()
-    # Delaunay property after every event for seeds 0 to 5.
+    # Delaunay property at t = 0 and after every event for seeds 0 to 5.
     add_test(NAME kinetic_delaunay COMMAND kinetic_delaunay_test)
+    # Scenes whose initial triangulation used to be wrong (21, 101, 249) or that contained two sites
+    # at the same start position (2074), over the full default time span.
+    add_test(NAME kinetic_delaunay_regressions
+             COMMAND kinetic_delaunay_test --end-time 2500 21 101 249 2074)
+    # Initial triangulation of many scenes, then a shorter kinetic run of the same scenes.
+    add_test(NAME kinetic_delaunay_start_scan
+             COMMAND kinetic_delaunay_test --quiet --end-time 0 0-300)
+    add_test(NAME kinetic_delaunay_short_scan
+             COMMAND kinetic_delaunay_test --quiet --end-time 100 0-300)
+    # Hand-made collinear, cocircular and duplicate configurations.
+    add_test(NAME initial_triangulation COMMAND initial_triangulation_test)
     add_test(NAME numeric COMMAND numeric_test)
 endif()
 

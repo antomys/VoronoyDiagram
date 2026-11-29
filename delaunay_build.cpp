@@ -47,6 +47,9 @@ void KineticDelaunay::reset(std::vector<Point> sites)
     if (sites.size() > kMaxSites)
         throw std::length_error("KineticDelaunay supports at most " + std::to_string(kMaxSites)
                                 + " sites, got " + std::to_string(sites.size()));
+    // Build first: it validates the sites, so a rejected scene leaves the object unchanged.
+    Triangulation initial = initialTriangulation(sites);
+
     m_points = std::move(sites);
     m_states.clear();
     m_times.clear();
@@ -55,81 +58,12 @@ void KineticDelaunay::reset(std::vector<Point> sites)
     m_lastFlipTime.clear();
     m_failed = false;
 
-    const int infinity = static_cast<int>(m_points.size());
-    Triangulation initial(infinity + 1);
-    for (int i = 0; i < infinity; ++i)
-        initial[i] = initialNeighbours(i, infinity);
-
     Point pointAtInfinity;
     pointAtInfinity.atInfinity = true;
     m_points.push_back(pointAtInfinity);
 
     m_states.push_back(std::move(initial));
     m_times.push_back(0.0);
-}
-
-NeighbourList KineticDelaunay::initialNeighbours(int site, int infinity) const
-{
-    const QPointF centre = m_points[static_cast<std::size_t>(site)].start;
-
-    std::vector<QPointF> others;
-    std::vector<int> indices;
-    std::vector<QLineF> bisectors;
-    for (int j = 0; j < infinity; ++j) {
-        if (j == site)
-            continue;
-        const QPointF other = m_points[static_cast<std::size_t>(j)].start;
-        others.push_back(other);
-        indices.push_back(j);
-        bisectors.push_back(geometry::perpendicularBisector(centre, other));
-    }
-
-    // Two sites border this Voronoi cell when the centre of their circle with this site is a vertex
-    // of the cell, i.e. lies on this site's side of every bisector.
-    std::vector<bool> isNeighbour(others.size(), false);
-    for (std::size_t g = 0; g < others.size(); ++g) {
-        for (std::size_t k = g + 1; k < others.size(); ++k) {
-            if (isNeighbour[g] && isNeighbour[k])
-                continue;
-            const auto vertex = geometry::circumcenter(centre, others[g], others[k]);
-            if (!vertex)
-                continue;
-            const bool insideCell = std::all_of(bisectors.begin(), bisectors.end(),
-                                                [&](const QLineF &bisector) {
-                                                    return geometry::isSameSide(centre, *vertex,
-                                                                                bisector);
-                                                });
-            if (insideCell)
-                isNeighbour[g] = isNeighbour[k] = true;
-        }
-    }
-
-    // Cyclic order around the site; the flip logic relies on this orientation.
-    std::vector<std::pair<double, int>> byAngle;
-    for (std::size_t g = 0; g < others.size(); ++g) {
-        if (!isNeighbour[g])
-            continue;
-        const QPointF d = others[g] - centre;
-        byAngle.emplace_back(std::atan2(d.x(), d.y()), indices[g]);
-    }
-    std::sort(byAngle.begin(), byAngle.end());
-
-    NeighbourList neighbours;
-    for (const auto &entry : byAngle)
-        neighbours.append(entry.second);
-
-    // A convex-hull site has an angular gap wider than 180 degrees between two consecutive
-    // neighbours; the point at infinity fills that gap.
-    const std::size_t count = byAngle.size();
-    for (std::size_t k = 0; k < count; ++k) {
-        const int current = byAngle[k].second;
-        const int next = byAngle[(k + 1) % count].second;
-        const QPointF v1 = m_points[static_cast<std::size_t>(current)].start - centre;
-        const QPointF v2 = centre - m_points[static_cast<std::size_t>(next)].start;
-        if (v1.x() * v2.y() - v1.y() * v2.x() < 0)
-            neighbours.insertAfter(infinity, current);
-    }
-    return neighbours;
 }
 
 std::optional<double> KineticDelaunay::nextFailure(int a, int b, int c, int d, double now) const

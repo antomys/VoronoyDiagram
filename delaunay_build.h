@@ -12,12 +12,9 @@
 #include <unordered_map>
 #include <vector>
 
+#include "initial_triangulation.h"
 #include "neighbourlist.h"
 #include "point.h"
-
-// Neighbour lists of every site, indexed like the sites. The last site is the point at infinity:
-// it appears in the lists of convex-hull sites but has no list of its own.
-using Triangulation = QVector<NeighbourList>;
 
 // Kinetic Delaunay triangulation of linearly moving sites.
 //
@@ -30,7 +27,8 @@ public:
     // Largest supported number of sites: cache keys store each index in 16 bits.
     static constexpr std::size_t kMaxSites = 0xfffe;
 
-    // Throws std::length_error for more than kMaxSites sites.
+    // Throws std::length_error for more than kMaxSites sites and std::invalid_argument for two
+    // sites with the same start position and speed (see initialTriangulation()).
     void reset(std::vector<Point> sites);
     // Computes the next event; false when there is none or the triangulation became inconsistent.
     bool advance();
@@ -50,7 +48,6 @@ public:
     QString describe(double t) const;
 
 private:
-    NeighbourList initialNeighbours(int site, int infinity) const;
     std::optional<double> nextFailure(int a, int b, int c, int d, double now) const;
     std::optional<QPointF> voronoiVertex(int site, int first, int second, double t) const;
     bool ownsEdge(const Triangulation &triangulation, int site, int neighbour) const;
