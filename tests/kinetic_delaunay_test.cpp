@@ -194,6 +194,9 @@ bool runScene(unsigned seed)
         ++index;
     }
 
+    if (kinetic.hasError())
+        checker.fail("the triangulation became inconsistent");
+
     const int events = kinetic.stateCount() - 1;
     std::printf("seed %u: %d events up to t = %.3f, %d violations\n", seed, events,
                 kinetic.stateTime(events), checker.violations());

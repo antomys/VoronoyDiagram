@@ -14,17 +14,10 @@ constexpr double kScale = 200.0;
 // Roots are searched on [0, kMaxScaledTime] in scaled time.
 constexpr double kMaxScaledTime = 10000.0;
 
-template <typename T>
-T det3(const T &a1, const T &a2, const T &a3, const T &b1, const T &b2, const T &b3, const T &c1,
-       const T &c2, const T &c3)
+// Scaled coordinate of q relative to p as a polynomial in scaled time t' = t / kScale.
+Polynomial relative(double pStart, double pSpeed, double qStart, double qSpeed)
 {
-    return a1 * b2 * c3 - a1 * b3 * c2 + b1 * c2 * a3 - b1 * c3 * a2 + c1 * a2 * b3 - c1 * a3 * b2;
-}
-
-// Scaled coordinate as a polynomial in scaled time: start / kScale + speed * t'.
-Polynomial coordinate(double start, double speed)
-{
-    return {start / kScale, speed};
+    return {(qStart - pStart) / kScale, qSpeed - pSpeed};
 }
 
 std::vector<double> unscaledRoots(const Polynomial &p)
@@ -67,35 +60,36 @@ std::optional<QPointF> circumcenter(QPointF a, QPointF b, QPointF c)
 
 std::vector<double> cocircularTimes(const Point &a, const Point &b, const Point &c, const Point &d)
 {
-    const Polynomial x1 = coordinate(a.start.x(), a.speed.x());
-    const Polynomial y1 = coordinate(a.start.y(), a.speed.y());
-    const Polynomial x2 = coordinate(b.start.x(), b.speed.x());
-    const Polynomial y2 = coordinate(b.start.y(), b.speed.y());
-    const Polynomial x3 = coordinate(c.start.x(), c.speed.x());
-    const Polynomial y3 = coordinate(c.start.y(), c.speed.y());
-    const Polynomial x4 = coordinate(d.start.x(), d.speed.x());
-    const Polynomial y4 = coordinate(d.start.y(), d.speed.y());
+    // Coordinates relative to a: the in-circle polynomial is then built from differences of
+    // nearby values instead of large terms that cancel, which used to leave rounding noise in
+    // the leading coefficient and produce false roots.
+    const Polynomial bx = relative(a.start.x(), a.speed.x(), b.start.x(), b.speed.x());
+    const Polynomial by = relative(a.start.y(), a.speed.y(), b.start.y(), b.speed.y());
+    const Polynomial cx = relative(a.start.x(), a.speed.x(), c.start.x(), c.speed.x());
+    const Polynomial cy = relative(a.start.y(), a.speed.y(), c.start.y(), c.speed.y());
+    const Polynomial dx = relative(a.start.x(), a.speed.x(), d.start.x(), d.speed.x());
+    const Polynomial dy = relative(a.start.y(), a.speed.y(), d.start.y(), d.speed.y());
 
-    const Polynomial one{1.0};
-    const Polynomial s1 = x1 * x1 + y1 * y1;
-    const Polynomial s2 = x2 * x2 + y2 * y2;
-    const Polynomial s3 = x3 * x3 + y3 * y3;
+    const Polynomial bl = bx * bx + by * by;
+    const Polynomial cl = cx * cx + cy * cy;
+    const Polynomial dl = dx * dx + dy * dy;
 
-    // Circle through a, b, c: pa * (x^2 + y^2) + pb * x + pc * y + pd = 0.
-    const Polynomial pa = det3(x1, y1, one, x2, y2, one, x3, y3, one);
-    const Polynomial pb = -det3(s1, y1, one, s2, y2, one, s3, y3, one);
-    const Polynomial pc = det3(s1, x1, one, s2, x2, one, s3, x3, one);
-    const Polynomial pd = -det3(s1, x1, y1, s2, x2, y2, s3, x3, y3);
-
-    return unscaledRoots(pa * x4 * x4 + pb * x4 + pa * y4 * y4 + pc * y4 + pd);
+    // In-circle determinant with a at the origin:
+    //   | bx  by  bx^2 + by^2 |
+    //   | cx  cy  cx^2 + cy^2 |
+    //   | dx  dy  dx^2 + dy^2 |
+    // It vanishes exactly when a, b, c and d are cocircular (or collinear).
+    const Polynomial det = bl * (cx * dy - cy * dx) - cl * (bx * dy - by * dx)
+                           + dl * (bx * cy - by * cx);
+    return unscaledRoots(det);
 }
 
 std::vector<double> collinearTimes(const Point &a, const Point &b, const Point &c)
 {
-    const Polynomial abx{(b.start.x() - a.start.x()) / kScale, b.speed.x() - a.speed.x()};
-    const Polynomial aby{(b.start.y() - a.start.y()) / kScale, b.speed.y() - a.speed.y()};
-    const Polynomial acx{(c.start.x() - a.start.x()) / kScale, c.speed.x() - a.speed.x()};
-    const Polynomial acy{(c.start.y() - a.start.y()) / kScale, c.speed.y() - a.speed.y()};
+    const Polynomial abx = relative(a.start.x(), a.speed.x(), b.start.x(), b.speed.x());
+    const Polynomial aby = relative(a.start.y(), a.speed.y(), b.start.y(), b.speed.y());
+    const Polynomial acx = relative(a.start.x(), a.speed.x(), c.start.x(), c.speed.x());
+    const Polynomial acy = relative(a.start.y(), a.speed.y(), c.start.y(), c.speed.y());
     return unscaledRoots(abx * acy - aby * acx);
 }
 
@@ -103,7 +97,7 @@ std::vector<double> certificateFailureTimes(const Point &a, const Point &b, cons
                                             const Point &d)
 {
     if (a.atInfinity)
-        return {};
+        return collinearTimes(b, c, d);
     if (b.atInfinity)
         return collinearTimes(a, c, d);
     if (c.atInfinity)
@@ -111,14 +105,6 @@ std::vector<double> certificateFailureTimes(const Point &a, const Point &b, cons
     if (d.atInfinity)
         return collinearTimes(a, b, c);
     return cocircularTimes(a, b, c, d);
-}
-
-double nextEventThreshold(double now)
-{
-    double step = 0.001;
-    while ((now + step) - now <= 1e-7)
-        step *= 2;
-    return now + 4 * step;
 }
 
 } // namespace geometry

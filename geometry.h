@@ -27,14 +27,11 @@ std::vector<double> cocircularTimes(const Point &a, const Point &b, const Point 
 std::vector<double> collinearTimes(const Point &a, const Point &b, const Point &c);
 
 // Times at which the Delaunay edge (a, b) with neighbours c (before b) and d (after b) around a
-// stops being locally Delaunay. One of b, c, d may be the point at infinity, which turns the
-// in-circle test into an orientation test.
+// stops being locally Delaunay. One of the points may be the point at infinity, which turns the
+// in-circle test into an orientation test of the other three. The times depend only on the set of
+// four points, not on their roles.
 std::vector<double> certificateFailureTimes(const Point &a, const Point &b, const Point &c,
                                             const Point &d);
-
-// Earliest time at which the next event after an event at `now` may happen. Skipping a short
-// interval keeps the flip that has just been performed from being detected again.
-double nextEventThreshold(double now);
 
 } // namespace geometry
 

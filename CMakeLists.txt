@@ -1,7 +1,8 @@
 cmake_minimum_required(VERSION 3.16)
 
+# The release workflow requires the pushed tag to be v<VERSION>.
 project(VoronoyDiagram
-    VERSION 1.0.0
+    VERSION 1.0.1
     DESCRIPTION "Moving Voronoi diagram and Delaunay triangulation"
     LANGUAGES CXX)
 
@@ -55,6 +56,12 @@ set(app_sources
     renderarea.cpp
     renderarea.h
 )
+if(WIN32)
+    # Version resource, shown in the file's Properties > Details.
+    configure_file(version.rc.in ${CMAKE_CURRENT_BINARY_DIR}/version.rc @ONLY)
+    list(APPEND app_sources ${CMAKE_CURRENT_BINARY_DIR}/version.rc)
+endif()
+
 if(QT_VERSION_MAJOR GREATER_EQUAL 6)
     # Also links the default plugins (platform, style) when Qt is built statically.
     qt_add_executable(VoronoyDiagram WIN32 MACOSX_BUNDLE ${app_sources})
@@ -62,17 +69,19 @@ else()
     add_executable(VoronoyDiagram WIN32 MACOSX_BUNDLE ${app_sources})
 endif()
 target_link_libraries(VoronoyDiagram PRIVATE voronoy_core Qt${QT_VERSION_MAJOR}::Widgets)
+target_compile_definitions(VoronoyDiagram PRIVATE VORONOY_VERSION="${PROJECT_VERSION}")
 voronoy_set_warnings(VoronoyDiagram)
 
 if(VORONOY_BUILD_TESTS)
     enable_testing()
-    foreach(test_name kinetic_delaunay_test)
+    foreach(test_name kinetic_delaunay_test numeric_test)
         add_executable(${test_name} tests/${test_name}.cpp)
         target_link_libraries(${test_name} PRIVATE voronoy_core)
         voronoy_set_warnings(${test_name})
     endforeach()
     # Delaunay property after every event for seeds 0 to 5.
     add_test(NAME kinetic_delaunay COMMAND kinetic_delaunay_test)
+    add_test(NAME numeric COMMAND numeric_test)
 endif()
 
 include(GNUInstallDirs)

@@ -18,6 +18,7 @@ Window::Window(std::vector<Point> sites, QWidget *parent)
     : QMainWindow(parent), ui(std::make_unique<Ui::Window>())
 {
     ui->setupUi(this);
+    setWindowTitle(tr("Moving Voronoi Diagram %1").arg(QApplication::applicationVersion()));
 
     m_animation.setInterval(kFrameIntervalMs);
     connect(&m_animation, &QTimer::timeout, this, &Window::animationStep);
@@ -63,11 +64,13 @@ void Window::computeEvents()
     QApplication::restoreOverrideCursor();
 
     const int last = m_kinetic.stateCount() - 1;
-    const QString message = tr("Computed %1 new events in %2 s; %3 events in total, the last at t = %4")
-                                .arg(computed)
-                                .arg(seconds, 0, 'f', 3)
-                                .arg(last)
-                                .arg(m_kinetic.stateTime(last));
+    QString message = tr("Computed %1 new events in %2 s; %3 events in total, the last at t = %4")
+                          .arg(computed)
+                          .arg(seconds, 0, 'f', 3)
+                          .arg(last)
+                          .arg(m_kinetic.stateTime(last));
+    if (m_kinetic.hasError())
+        message += tr(" (stopped: the triangulation became inconsistent)");
     qDebug().noquote() << message;
     ui->statusBar->showMessage(message);
 
@@ -114,6 +117,8 @@ void Window::showInfo()
     QMessageBox box(this);
     box.setWindowTitle(tr("Triangulation state"));
     box.setText(text.section(QLatin1Char('\n'), 0, 0));
+    box.setInformativeText(tr("%1 %2").arg(QApplication::applicationName(),
+                                           QApplication::applicationVersion()));
     box.setDetailedText(text);
     box.exec();
 }

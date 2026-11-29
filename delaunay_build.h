@@ -27,9 +27,16 @@ using Triangulation = QVector<NeighbourList>;
 class KineticDelaunay
 {
 public:
+    // Largest supported number of sites: cache keys store each index in 16 bits.
+    static constexpr std::size_t kMaxSites = 0xfffe;
+
+    // Throws std::length_error for more than kMaxSites sites.
     void reset(std::vector<Point> sites);
+    // Computes the next event; false when there is none or the triangulation became inconsistent.
     bool advance();
     bool undo();
+    // True when advance() stopped because the neighbour lists became inconsistent.
+    bool hasError() const { return m_failed; }
 
     int stateCount() const { return static_cast<int>(m_states.size()); }
     const Triangulation &state(int index) const { return m_states[static_cast<std::size_t>(index)]; }
@@ -44,15 +51,29 @@ public:
 
 private:
     NeighbourList initialNeighbours(int site, int infinity) const;
-    std::optional<double> nextFailure(int a, int b, int c, int d, double after) const;
+    std::optional<double> nextFailure(int a, int b, int c, int d, double now) const;
     std::optional<QPointF> voronoiVertex(int site, int first, int second, double t) const;
     bool ownsEdge(const Triangulation &triangulation, int site, int neighbour) const;
+
+    // The quadrilateral flipped by an event, and what undo() needs to restore m_lastFlipTime.
+    struct Flip
+    {
+        quint64 quadrilateral;
+        bool hadPreviousFlip;
+        double previousFlipTime;
+    };
 
     std::vector<Point> m_points;
     std::vector<Triangulation> m_states;
     std::vector<double> m_times;
-    // Certificate failure times depend only on the four sites involved, so they are computed once.
+    std::vector<Flip> m_flips; // m_flips[i] leads from state i to state i + 1
+    // Certificate failure times depend only on the set of four sites involved, so they are
+    // computed once per set.
     mutable std::unordered_map<quint64, std::vector<double>> m_failureTimes;
+    // Time of the latest flip of each quadrilateral (set of four sites); its roots up to that time
+    // are consumed.
+    std::unordered_map<quint64, double> m_lastFlipTime;
+    bool m_failed = false;
 };
 
 #endif // DELAUNAY_BUILD_H

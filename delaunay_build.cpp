@@ -3,9 +3,13 @@
 #include "geometry.h"
 
 #include <QTextStream>
+#include <QtDebug>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace {
@@ -18,21 +22,38 @@ QPointF rotated(QPointF v)
     return {v.y(), -v.x()};
 }
 
-quint64 certificateKey(int a, int b, int c, int d)
+// Key of the set {a, b, c, d}: the four indices in ascending order, 16 bits each.
+quint64 quadrilateralKey(int a, int b, int c, int d)
 {
-    return (quint64(quint16(a)) << 48) | (quint64(quint16(b)) << 32) | (quint64(quint16(c)) << 16)
-           | quint64(quint16(d));
+    std::array<int, 4> sites{a, b, c, d};
+    std::sort(sites.begin(), sites.end());
+    quint64 key = 0;
+    for (int site : sites)
+        key = (key << 16) | quint64(quint16(site));
+    return key;
+}
+
+int siteOfKey(quint64 key, int slot)
+{
+    return static_cast<int>((key >> (16 * (3 - slot))) & 0xffffu);
 }
 
 } // namespace
 
 void KineticDelaunay::reset(std::vector<Point> sites)
 {
-    Q_ASSERT(sites.size() < 0xffff);
+    // Cache keys hold every index, including the point at infinity (index sites.size()), in
+    // 16 bits.
+    if (sites.size() > kMaxSites)
+        throw std::length_error("KineticDelaunay supports at most " + std::to_string(kMaxSites)
+                                + " sites, got " + std::to_string(sites.size()));
     m_points = std::move(sites);
     m_states.clear();
     m_times.clear();
+    m_flips.clear();
     m_failureTimes.clear();
+    m_lastFlipTime.clear();
+    m_failed = false;
 
     const int infinity = static_cast<int>(m_points.size());
     Triangulation initial(infinity + 1);
@@ -111,22 +132,31 @@ NeighbourList KineticDelaunay::initialNeighbours(int site, int infinity) const
     return neighbours;
 }
 
-std::optional<double> KineticDelaunay::nextFailure(int a, int b, int c, int d, double after) const
+std::optional<double> KineticDelaunay::nextFailure(int a, int b, int c, int d, double now) const
 {
-    const quint64 key = certificateKey(a, b, c, d);
+    // The failure times of a certificate depend only on its set of four points (see
+    // geometry::certificateFailureTimes), so they are computed once per set, with the points in a
+    // canonical order. Both diagonals of a quadrilateral therefore see bit-identical times.
+    const quint64 key = quadrilateralKey(a, b, c, d);
     auto it = m_failureTimes.find(key);
     if (it == m_failureTimes.end()) {
-        const auto point = [this](int i) -> const Point & {
-            return m_points[static_cast<std::size_t>(i)];
+        const auto point = [this, key](int slot) -> const Point & {
+            return m_points[static_cast<std::size_t>(siteOfKey(key, slot))];
         };
         it = m_failureTimes
-                 .emplace(key, geometry::certificateFailureTimes(point(a), point(b), point(c),
-                                                                 point(d)))
+                 .emplace(key, geometry::certificateFailureTimes(point(0), point(1), point(2),
+                                                                 point(3)))
                  .first;
     }
+
+    // Flipping a quadrilateral consumes its root at the flip time; the new diagonal must not flip
+    // back at that same root. Only this quadrilateral's consumed roots are skipped: other
+    // certificates may fail at any time from now on, however close to the last event.
+    const auto flipped = m_lastFlipTime.find(key);
     const std::vector<double> &times = it->second;
-    const auto found = std::find_if(times.begin(), times.end(),
-                                    [after](double t) { return t >= after; });
+    const auto found = std::find_if(times.begin(), times.end(), [&](double t) {
+        return t >= now && (flipped == m_lastFlipTime.end() || t > flipped->second);
+    });
     if (found == times.end())
         return std::nullopt;
     return *found;
@@ -134,11 +164,11 @@ std::optional<double> KineticDelaunay::nextFailure(int a, int b, int c, int d, d
 
 bool KineticDelaunay::advance()
 {
-    if (m_states.empty())
+    if (m_states.empty() || m_failed)
         return false;
 
     const Triangulation &current = m_states.back();
-    const double after = geometry::nextEventThreshold(m_times.back());
+    const double now = m_times.back();
 
     std::optional<double> best;
     int na = -1, nb = -1, nc = -1, nd = -1;
@@ -151,7 +181,7 @@ bool KineticDelaunay::advance()
             const int d = around.next(b);
             if (c == d)
                 continue; // no quadrilateral, nothing to flip
-            const std::optional<double> t = nextFailure(a, b, c, d, after);
+            const std::optional<double> t = nextFailure(a, b, c, d, now);
             if (t && (!best || *t < *best)) {
                 best = t;
                 na = a;
@@ -168,13 +198,31 @@ bool KineticDelaunay::advance()
     // stay implicitly shared with the previous state.
     Triangulation next = current;
     const auto atInfinity = [this](int i) { return m_points[static_cast<std::size_t>(i)].atInfinity; };
+    bool consistent = true;
     if (!atInfinity(nc))
-        next[nc].insertBefore(nd, na);
+        consistent = next[nc].insertBefore(nd, na) && consistent;
     if (!atInfinity(nd))
-        next[nd].insertAfter(nc, na);
-    next[na].remove(nb);
+        consistent = next[nd].insertAfter(nc, na) && consistent;
+    consistent = next[na].remove(nb) && consistent;
     if (!atInfinity(nb))
-        next[nb].remove(na);
+        consistent = next[nb].remove(na) && consistent;
+    if (!consistent) {
+        // Never store a corrupted state; stop computing events instead.
+        qWarning("KineticDelaunay: inconsistent neighbour lists while flipping edge %d-%d at t = %g",
+                 na, nb, *best);
+        m_failed = true;
+        return false;
+    }
+
+    const quint64 key = quadrilateralKey(na, nb, nc, nd);
+    Flip flip{key, false, 0.0};
+    const auto previous = m_lastFlipTime.find(key);
+    if (previous != m_lastFlipTime.end()) {
+        flip.hadPreviousFlip = true;
+        flip.previousFlipTime = previous->second;
+    }
+    m_lastFlipTime[key] = *best;
+    m_flips.push_back(flip);
 
     m_states.push_back(std::move(next));
     m_times.push_back(*best);
@@ -185,8 +233,15 @@ bool KineticDelaunay::undo()
 {
     if (m_states.size() <= 1)
         return false;
+    const Flip &flip = m_flips.back();
+    if (flip.hadPreviousFlip)
+        m_lastFlipTime[flip.quadrilateral] = flip.previousFlipTime;
+    else
+        m_lastFlipTime.erase(flip.quadrilateral);
+    m_flips.pop_back();
     m_states.pop_back();
     m_times.pop_back();
+    m_failed = false;
     return true;
 }
 
