@@ -13,35 +13,66 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
+option(VORONOY_BUILD_TESTS "Build the headless algorithm tests" ON)
+
 # Prefer Qt 6, fall back to Qt 5 (5.15 recommended).
-find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Widgets)
-find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets)
+find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Core Widgets)
+find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Widgets)
 message(STATUS "Building with Qt ${Qt${QT_VERSION_MAJOR}_VERSION}")
 
-add_executable(VoronoyDiagram WIN32 MACOSX_BUNDLE
+function(voronoy_set_warnings target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /permissive- /utf-8)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endfunction()
+
+# The algorithm and the scene generator need only Qt Core, so the tests run without a GUI.
+add_library(voronoy_core STATIC
+    delaunay_build.cpp
+    delaunay_build.h
+    geometry.cpp
+    geometry.h
+    neighbourlist.h
+    point.h
+    polynomial.cpp
+    polynomial.h
+    scene.cpp
+    scene.h
+)
+set_target_properties(voronoy_core PROPERTIES AUTOMOC OFF AUTOUIC OFF)
+target_include_directories(voronoy_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(voronoy_core PUBLIC Qt${QT_VERSION_MAJOR}::Core)
+target_compile_definitions(voronoy_core PUBLIC QT_DISABLE_DEPRECATED_BEFORE=0x050F00)
+voronoy_set_warnings(voronoy_core)
+
+set(app_sources
     main.cpp
     window.cpp
     window.h
     window.ui
     renderarea.cpp
     renderarea.h
-    delaunay_build.cpp
-    delaunay_build.h
-    geometry.cpp
-    geometry.h
-    polynomial.cpp
-    polynomial.h
-    neighbourlist.h
-    point.h
 )
-
-target_link_libraries(VoronoyDiagram PRIVATE Qt${QT_VERSION_MAJOR}::Widgets)
-target_compile_definitions(VoronoyDiagram PRIVATE QT_DISABLE_DEPRECATED_BEFORE=0x050F00)
-
-if(MSVC)
-    target_compile_options(VoronoyDiagram PRIVATE /W4 /permissive- /utf-8)
+if(QT_VERSION_MAJOR GREATER_EQUAL 6)
+    # Also links the default plugins (platform, style) when Qt is built statically.
+    qt_add_executable(VoronoyDiagram WIN32 MACOSX_BUNDLE ${app_sources})
 else()
-    target_compile_options(VoronoyDiagram PRIVATE -Wall -Wextra -Wpedantic)
+    add_executable(VoronoyDiagram WIN32 MACOSX_BUNDLE ${app_sources})
+endif()
+target_link_libraries(VoronoyDiagram PRIVATE voronoy_core Qt${QT_VERSION_MAJOR}::Widgets)
+voronoy_set_warnings(VoronoyDiagram)
+
+if(VORONOY_BUILD_TESTS)
+    enable_testing()
+    foreach(test_name kinetic_delaunay_test)
+        add_executable(${test_name} tests/${test_name}.cpp)
+        target_link_libraries(${test_name} PRIVATE voronoy_core)
+        voronoy_set_warnings(${test_name})
+    endforeach()
+    # Delaunay property after every event for seeds 0 to 5.
+    add_test(NAME kinetic_delaunay COMMAND kinetic_delaunay_test)
 endif()
 
 include(GNUInstallDirs)
