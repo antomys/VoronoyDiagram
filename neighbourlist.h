@@ -17,17 +17,10 @@ public:
     const QVector<int> &items() const { return m_items; }
     bool contains(int site) const { return m_items.contains(site); }
 
-    int next(int site) const
-    {
-        Q_ASSERT(!isEmpty());
-        return m_items[(position(site) + 1) % size()];
-    }
-
-    int previous(int site) const
-    {
-        Q_ASSERT(!isEmpty());
-        return m_items[(position(site) + size() - 1) % size()];
-    }
+    // Neighbour after / before site in cyclic order, or -1 when site is not in the list, which
+    // means the triangulation is inconsistent (asserted in debug builds).
+    int next(int site) const { return neighbour(site, 1); }
+    int previous(int site) const { return neighbour(site, size() - 1); }
 
     void append(int site)
     {
@@ -35,26 +28,39 @@ public:
             m_items.append(site);
     }
 
-    void insertAfter(int site, int anchor) { insertAt(site, anchor, 1); }
-    void insertBefore(int site, int anchor) { insertAt(site, anchor, 0); }
-    void remove(int site) { m_items.removeOne(site); }
+    // Insert site next to anchor. Return false, leaving the list unchanged, when anchor is not in
+    // a non-empty list. Inserting a site that is already present does nothing.
+    bool insertAfter(int site, int anchor) { return insertAt(site, anchor, 1); }
+    bool insertBefore(int site, int anchor) { return insertAt(site, anchor, 0); }
+    // Return false when site was not in the list.
+    bool remove(int site) { return m_items.removeOne(site); }
 
 private:
-    // Index of a site; a missing site falls back to the first entry instead of corrupting state.
-    int position(int site) const
+    int indexOf(int site) const { return static_cast<int>(m_items.indexOf(site)); }
+
+    int neighbour(int site, int offset) const
     {
-        const int index = static_cast<int>(m_items.indexOf(site));
-        return index < 0 ? 0 : index;
+        const int index = indexOf(site);
+        Q_ASSERT_X(index >= 0, "NeighbourList", "site is not in the neighbour list");
+        if (index < 0)
+            return -1;
+        return m_items[(index + offset) % size()];
     }
 
-    void insertAt(int site, int anchor, int offset)
+    bool insertAt(int site, int anchor, int offset)
     {
         if (contains(site))
-            return;
-        if (isEmpty())
+            return true;
+        if (isEmpty()) {
             m_items.append(site);
-        else
-            m_items.insert(position(anchor) + offset, site);
+            return true;
+        }
+        const int index = indexOf(anchor);
+        Q_ASSERT_X(index >= 0, "NeighbourList", "anchor is not in the neighbour list");
+        if (index < 0)
+            return false;
+        m_items.insert(index + offset, site);
+        return true;
     }
 
     QVector<int> m_items;
