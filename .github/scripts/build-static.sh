@@ -12,10 +12,14 @@ qt_prefix="${MINGW_PREFIX:?run this script in an MSYS2 MinGW shell}/qt6-static"
 # libgcc, libstdc++, winpthread and every other MinGW library statically; -s strips the symbols,
 # which shrinks the executable considerably.
 export PKG_CONFIG_ARGN=--static
+# Dependencies of the static archives that Qt's CMake files do not list: OpenSSL's libcrypto needs
+# Winsock, CryptoAPI and BCrypt; freetype needs brotli and bzip2. They go at the end of the link line.
+extra_libraries="-lbrotlidec -lbrotlicommon -lbz2 -lws2_32 -lcrypt32 -lbcrypt"
 cmake -S . -B "$build_dir" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_PREFIX_PATH="$qt_prefix" \
     -DVORONOY_PREFER_STATIC_LIBRARIES=ON \
+    -DCMAKE_CXX_STANDARD_LIBRARIES="$extra_libraries" \
     -DCMAKE_EXE_LINKER_FLAGS="-static -static-libgcc -static-libstdc++ -s"
 cmake --build "$build_dir" --parallel
 ctest --test-dir "$build_dir" --output-on-failure
