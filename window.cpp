@@ -1,24 +1,39 @@
 #include "window.h"
+#include "scopedwaitcursor.h"
 #include "ui_window.h"
 
 #include <QApplication>
 #include <QDebug>
 #include <QElapsedTimer>
+#include <QGuiApplication>
 #include <QMessageBox>
+#include <QScreen>
 
+#include <algorithm>
 #include <utility>
 
 namespace {
 constexpr int kFrameIntervalMs = 10;
 // Each frame advances the time by speed / kFramesPerSpeedUnit.
 constexpr double kFramesPerSpeedUnit = 10.0;
+constexpr int kMinCascadeSteps = 3;
+constexpr int kMaxCascadeSteps = 8;
+// Title bar and borders, which the frame has once the window is shown but not yet before.
+constexpr QSize kFrameAllowance(16, 48);
 } // namespace
 
-Window::Window(std::vector<Point> sites, QWidget *parent)
-    : QMainWindow(parent), ui(std::make_unique<Ui::Window>())
+Window::Window(std::vector<Point> sites, std::uint32_t seed, int instance, QWidget *parent)
+    : QMainWindow(parent),
+      ui(std::make_unique<Ui::Window>()),
+      m_seed(seed),
+      m_instance(std::max(instance, 1))
 {
     ui->setupUi(this);
-    setWindowTitle(tr("Moving Voronoi Diagram %1").arg(QApplication::applicationVersion()));
+    setWindowTitle(tr("Moving Voronoi Diagram %1 \u2014 seed %2 (#%3)")
+                       .arg(QApplication::applicationVersion())
+                       .arg(m_seed)
+                       .arg(m_instance));
+    placeOnScreen();
 
     m_animation.setInterval(kFrameIntervalMs);
     connect(&m_animation, &QTimer::timeout, this, &Window::animationStep);
@@ -38,6 +53,27 @@ Window::Window(std::vector<Point> sites, QWidget *parent)
 }
 
 Window::~Window() = default;
+
+QPoint Window::cascadePosition(int index, const QRect &available, const QSize &frameSize)
+{
+    const int slackX = available.width() - frameSize.width();
+    const int slackY = available.height() - frameSize.height();
+    const int fitting = std::min(slackX, slackY) / kCascadeStep + 1;
+    const int steps = std::clamp(fitting, kMinCascadeSteps, kMaxCascadeSteps);
+    const int step = ((index % steps) + steps) % steps;
+    const int run = (steps - 1) * kCascadeStep;
+    const int startX = std::max(0, (slackX - run) / 2);
+    const int startY = std::max(0, (slackY - run) / 2);
+    return available.topLeft() + QPoint(startX + step * kCascadeStep, startY + step * kCascadeStep);
+}
+
+void Window::placeOnScreen()
+{
+    const QScreen *screen = QGuiApplication::primaryScreen();
+    const QRect available = screen ? screen->availableGeometry() : QRect(0, 0, 1280, 720);
+    const QSize frame = frameSize().expandedTo(size() + kFrameAllowance);
+    move(cascadePosition(m_instance - 1, available, frame));
+}
 
 void Window::display(double t)
 {
@@ -61,14 +97,16 @@ void Window::showState(int index, double t)
 
 void Window::computeEvents()
 {
-    QApplication::setOverrideCursor(Qt::WaitCursor);
     QElapsedTimer timer;
     timer.start();
     int computed = 0;
-    while (m_kinetic.advance())
-        ++computed;
+    {
+        // Restored even if advance() throws.
+        const ScopedWaitCursor waitCursor;
+        while (m_kinetic.advance())
+            ++computed;
+    }
     const double seconds = static_cast<double>(timer.elapsed()) / 1000.0;
-    QApplication::restoreOverrideCursor();
 
     const int last = m_kinetic.stateCount() - 1;
     QString message = tr("Computed %1 new events in %2 s; %3 events in total, the last at t = %4")
@@ -118,14 +156,34 @@ void Window::animationStep()
 
 void Window::showInfo()
 {
+    if (m_infoBox) {
+        m_infoBox->raise();
+        m_infoBox->activateWindow();
+        return;
+    }
+
+    // The diagram must not drift under the dialog: its text describes the state at this time and the
+    // Stop button is unreachable while the dialog is open. Resume afterwards if it was running.
+    const bool wasRunning = m_animation.isActive();
+    m_animation.stop();
+
     const QString text = m_kinetic.describe(ui->timeIn->value());
     qDebug().noquote() << text;
 
-    QMessageBox box(this);
-    box.setWindowTitle(tr("Triangulation state"));
-    box.setText(text.section(QLatin1Char('\n'), 0, 0));
-    box.setInformativeText(tr("%1 %2").arg(QApplication::applicationName(),
-                                           QApplication::applicationVersion()));
-    box.setDetailedText(text);
-    box.exec();
+    auto *box = new QMessageBox(this);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setWindowTitle(tr("Triangulation state"));
+    box->setText(text.section(QLatin1Char('\n'), 0, 0));
+    box->setInformativeText(tr("%1 %2").arg(QApplication::applicationName(),
+                                            QApplication::applicationVersion()));
+    box->setDetailedText(text);
+    // Window-modal and non-blocking: only this window is blocked, not the other windows of the
+    // process, and no nested event loop runs.
+    box->setWindowModality(Qt::WindowModal);
+    m_infoBox = box;
+    connect(box, &QDialog::finished, this, [this, wasRunning] {
+        if (wasRunning)
+            m_animation.start();
+    });
+    box->open();
 }
