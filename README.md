@@ -26,7 +26,7 @@ The window title shows the version.
 
 | Control | Action |
 | --- | --- |
-| **Update** | Compute all future flip events. Do this before animating far ahead in time. |
+| **Update** | Compute all future flip events at once. Start and Showtime compute the events up to the displayed time by themselves. |
 | **Start** / **Stop** | Animate from the time in **Time** at the rate set in **Speed**. |
 | **Showtime** | Show the diagram at the time in **Time**. |
 | **Back** | Discard the most recently computed event and show the state just before it. |

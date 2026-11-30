@@ -24,6 +24,9 @@ constexpr int kMaxReportedViolations = 10;
 // A predicate value counts as having the wrong sign only beyond this fraction of the magnitude of
 // its terms, far above the rounding error of the long double evaluation.
 constexpr Real kRelativeTolerance = 1e-9L;
+// Relative difference of the squared distances from a point of a Voronoi edge to its two nearest
+// sites above which the point is not on the edge.
+constexpr Real kVoronoiTolerance = 1e-6L;
 
 struct RealPoint
 {
@@ -183,6 +186,78 @@ public:
         }
     }
 
+    // Checks the drawn Voronoi diagram of the given state at time t: there is one Voronoi edge per
+    // finite Delaunay edge, and the end points and the middle of every Voronoi edge have (at least)
+    // two nearest sites at the same distance. A wrong circumcentre or a ray that points the wrong way
+    // has a single nearest site there.
+    void checkVoronoi(const KineticDelaunay &kinetic, int index, double t)
+    {
+        m_index = index;
+        m_time = t;
+        const Triangulation &tri = kinetic.state(index);
+        const QVector<QLineF> delaunay = kinetic.delaunayEdges(tri, t);
+        const QVector<QLineF> voronoi = kinetic.voronoiEdges(tri, t);
+        if (voronoi.size() != delaunay.size())
+            fail(std::to_string(voronoi.size()) + " Voronoi edges for "
+                 + std::to_string(delaunay.size()) + " Delaunay edges");
+
+        std::vector<RealPoint> at;
+        at.reserve(m_sites.size());
+        for (const Point &p : m_sites)
+            at.push_back(position(p, t));
+
+        for (const QLineF &edge : voronoi) {
+            for (const QPointF sample : {edge.p1(), (edge.p1() + edge.p2()) / 2.0, edge.p2()}) {
+                Real nearest = -1, second = -1;
+                for (const RealPoint &site : at) {
+                    const Real dx = site.x - Real(sample.x()), dy = site.y - Real(sample.y());
+                    const Real distance = dx * dx + dy * dy;
+                    if (nearest < 0 || distance < nearest) {
+                        second = nearest;
+                        nearest = distance;
+                    } else if (second < 0 || distance < second) {
+                        second = distance;
+                    }
+                }
+                if (second - nearest > kVoronoiTolerance * second)
+                    fail("point (" + std::to_string(sample.x()) + ", " + std::to_string(sample.y())
+                         + ") of a Voronoi edge has a single nearest site (relative gap "
+                         + std::to_string(static_cast<double>((second - nearest) / second)) + ")");
+            }
+        }
+    }
+
+    // Checks that no two drawn Delaunay edges of the given state cross each other at time t.
+    void checkNoCrossings(const KineticDelaunay &kinetic, int index, double t)
+    {
+        m_index = index;
+        m_time = t;
+        const QVector<QLineF> edges = kinetic.delaunayEdges(kinetic.state(index), t);
+        const auto point = [](QPointF p) { return RealPoint{Real(p.x()), Real(p.y())}; };
+        // Sign of the orientation of c relative to a->b, or 0 within rounding error.
+        const auto side = [](RealPoint a, RealPoint b, RealPoint c) {
+            Real magnitude = 0;
+            const Real value = orientation(a, b, c, magnitude);
+            return value > kRelativeTolerance * magnitude ? 1
+                   : value < -kRelativeTolerance * magnitude ? -1
+                                                             : 0;
+        };
+        for (int i = 0; i < edges.size(); ++i) {
+            const RealPoint a = point(edges[i].p1()), b = point(edges[i].p2());
+            for (int j = i + 1; j < edges.size(); ++j) {
+                const QLineF &other = edges[j];
+                if (other.p1() == edges[i].p1() || other.p1() == edges[i].p2()
+                    || other.p2() == edges[i].p1() || other.p2() == edges[i].p2())
+                    continue; // edges with a common site meet only there
+                const RealPoint c = point(other.p1()), d = point(other.p2());
+                if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) {
+                    fail("Delaunay edges " + std::to_string(i) + " and " + std::to_string(j)
+                         + " cross");
+                }
+            }
+        }
+    }
+
     void fail(const std::string &message)
     {
         if (++m_violations <= kMaxReportedViolations)
@@ -204,8 +279,8 @@ private:
     double m_time = 0;
 };
 
-// Computes every event up to endTime and checks each state at the middle of the time interval in
-// which it is shown. With checkStart, the initial state is also checked at exactly t = 0, where
+// Computes every event up to endTime and checks each state, and the Voronoi diagram drawn from it,
+// at the middle of the time interval in which it is shown. With checkStart, the initial state is also checked at exactly t = 0, where
 // flat triangles are allowed.
 inline bool runKinetic(const std::string &name, const std::vector<Point> &sites, double endTime,
                        bool checkStart, bool verbose = true)
@@ -230,6 +305,7 @@ inline bool runKinetic(const std::string &name, const std::vector<Point> &sites,
             break;
         }
         checker.check(kinetic, index, (from + to) / 2);
+        checker.checkVoronoi(kinetic, index, (from + to) / 2);
         if (!hasNext || to > endTime)
             break;
         ++index;

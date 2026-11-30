@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 
 # The release workflow requires the pushed tag to be v<VERSION>.
 project(VoronoyDiagram
-    VERSION 1.0.2
+    VERSION 1.0.3
     DESCRIPTION "Moving Voronoi diagram and Delaunay triangulation"
     LANGUAGES CXX)
 
@@ -89,7 +89,7 @@ voronoy_set_warnings(VoronoyDiagram)
 
 if(VORONOY_BUILD_TESTS)
     enable_testing()
-    foreach(test_name kinetic_delaunay_test initial_triangulation_test numeric_test)
+    foreach(test_name kinetic_delaunay_test initial_triangulation_test numeric_test animation_test)
         add_executable(${test_name} tests/${test_name}.cpp tests/delaunay_checker.h)
         target_link_libraries(${test_name} PRIVATE voronoy_core)
         voronoy_set_warnings(${test_name})
@@ -105,9 +105,16 @@ if(VORONOY_BUILD_TESTS)
              COMMAND kinetic_delaunay_test --quiet --end-time 0 0-300)
     add_test(NAME kinetic_delaunay_short_scan
              COMMAND kinetic_delaunay_test --quiet --end-time 100 0-300)
+    # Smaller and larger scenes than the default 32 sites.
+    add_test(NAME kinetic_delaunay_10_sites
+             COMMAND kinetic_delaunay_test --quiet --sites 10 --end-time 2500 0-30)
+    add_test(NAME kinetic_delaunay_60_sites
+             COMMAND kinetic_delaunay_test --quiet --sites 60 --end-time 2500 0-10)
     # Hand-made collinear, cocircular and duplicate configurations.
     add_test(NAME initial_triangulation COMMAND initial_triangulation_test)
     add_test(NAME numeric COMMAND numeric_test)
+    # What the window draws frame by frame, with the events computed on demand, for 10 to 60 sites.
+    add_test(NAME animation COMMAND animation_test --quiet)
 endif()
 
 include(GNUInstallDirs)

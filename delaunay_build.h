@@ -39,8 +39,13 @@ public:
     int stateCount() const { return static_cast<int>(m_states.size()); }
     const Triangulation &state(int index) const { return m_states[static_cast<std::size_t>(index)]; }
     double stateTime(int index) const { return m_times[static_cast<std::size_t>(index)]; }
-    // Index of the latest state that became valid strictly before t (or the initial state).
+    // Index of the latest computed state that became valid strictly before t (or the initial state).
+    // It is the state at time t only if every event before t has been computed; see computeStateAt().
     int stateIndexAt(double t) const;
+    // Computes the events up to time t that are not computed yet, then returns the index of the
+    // state at time t. Use this to display any moment: the state stays valid only until the next
+    // event, so a state drawn with the positions of a later time is not a triangulation of them.
+    int computeStateAt(double t);
 
     QVector<QPointF> sitePositions(double t) const;
     QVector<QLineF> delaunayEdges(const Triangulation &triangulation, double t) const;
@@ -71,6 +76,8 @@ private:
     // are consumed.
     std::unordered_map<quint64, double> m_lastFlipTime;
     bool m_failed = false;
+    // True when advance() found no further event; cleared by undo().
+    bool m_complete = false;
 };
 
 #endif // DELAUNAY_BUILD_H
