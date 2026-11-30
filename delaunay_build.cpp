@@ -57,6 +57,7 @@ void KineticDelaunay::reset(std::vector<Point> sites)
     m_failureTimes.clear();
     m_lastFlipTime.clear();
     m_failed = false;
+    m_complete = false;
 
     Point pointAtInfinity;
     pointAtInfinity.atInfinity = true;
@@ -98,7 +99,7 @@ std::optional<double> KineticDelaunay::nextFailure(int a, int b, int c, int d, d
 
 bool KineticDelaunay::advance()
 {
-    if (m_states.empty() || m_failed)
+    if (m_states.empty() || m_failed || m_complete)
         return false;
 
     const Triangulation &current = m_states.back();
@@ -125,8 +126,10 @@ bool KineticDelaunay::advance()
             }
         }
     }
-    if (!best)
+    if (!best) {
+        m_complete = true;
         return false;
+    }
 
     // Flip edge (a, b) into edge (c, d). Copying the snapshot is cheap: unchanged neighbour lists
     // stay implicitly shared with the previous state.
@@ -176,6 +179,7 @@ bool KineticDelaunay::undo()
     m_states.pop_back();
     m_times.pop_back();
     m_failed = false;
+    m_complete = false;
     return true;
 }
 
@@ -183,6 +187,16 @@ int KineticDelaunay::stateIndexAt(double t) const
 {
     const auto it = std::lower_bound(m_times.begin(), m_times.end(), t);
     return std::max(0, static_cast<int>(it - m_times.begin()) - 1);
+}
+
+int KineticDelaunay::computeStateAt(double t)
+{
+    // The state shown at t is the latest one that became valid before t. It is correct only when
+    // no event lies between it and t, so compute events until the latest one is at or after t (or
+    // there are no more).
+    while (!m_states.empty() && m_times.back() < t && advance()) {
+    }
+    return stateIndexAt(t);
 }
 
 QVector<QPointF> KineticDelaunay::sitePositions(double t) const

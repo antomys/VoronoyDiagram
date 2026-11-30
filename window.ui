@@ -36,7 +36,7 @@
       <item row="0" column="0">
        <widget class="QPushButton" name="updateButton">
         <property name="toolTip">
-         <string>Compute all future flip events of the triangulation</string>
+         <string>Compute all future flip events of the triangulation (Start and Showtime compute the events they need)</string>
         </property>
         <property name="text">
          <string>Update</string>

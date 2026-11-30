@@ -41,7 +41,14 @@ Window::~Window() = default;
 
 void Window::display(double t)
 {
-    showState(m_kinetic.stateIndexAt(t), t);
+    // Compute the events up to t first: without them the state would be an older triangulation
+    // drawn with the current positions, whose edges cross.
+    const bool failedBefore = m_kinetic.hasError();
+    showState(m_kinetic.computeStateAt(t), t);
+    if (m_kinetic.hasError() && !failedBefore)
+        ui->statusBar->showMessage(tr("Stopped computing events: the triangulation became "
+                                      "inconsistent at t = %1")
+                                       .arg(m_kinetic.stateTime(m_kinetic.stateCount() - 1)));
 }
 
 void Window::showState(int index, double t)
